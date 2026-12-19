@@ -1,19 +1,59 @@
-local repo = "https://github.com/IodineProject/Argon-UI/main/";
+local repo = "https://raw.githubusercontent.com/IodineProject/Argon-UI/main/";
+
 local function fetch(p)
-    if isfile and isfile("Argon/" .. p) then return readfile("Argon/" .. p); end;
-    return game:HttpGet(repo .. p);
+    local localPath = "Argon/" .. p;
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local okLocal, content = pcall(function()
+            if isfile(localPath) then
+                return readfile(localPath);
+            end;
+        end);
+        if okLocal and type(content) == "string" and #content > 0 then
+            return content;
+        end;
+    end;
+
+    local okHttp, res = pcall(function()
+        return game:HttpGet(repo .. p);
+    end);
+    if (not okHttp or type(res) ~= "string" or #res == 0) and type(request) == "function" then
+        local okReq, resp = pcall(function()
+            return request({ Url = repo .. p, Method = "GET" });
+        end);
+        if okReq and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 0 then
+            okHttp, res = true, resp.Body;
+        end;
+    end;
+
+    if not okHttp or type(res) ~= "string" or #res == 0 then
+        error("[Argon] Fetch failed: " .. p .. " | " .. tostring(res));
+    end;
+    return res;
 end;
 
-local Library = loadstring(fetch("Library.lua"))();
-local ThemeManager = loadstring(fetch("addons/ThemeManager.lua"))();
-local SaveManager = loadstring(fetch("addons/SaveManager.lua"))();
+local function loadModule(path, name)
+    local src = fetch(path);
+    local fn, compileErr = loadstring(src);
+    if not fn then
+        error("[Argon] Compile error in " .. name .. ": " .. tostring(compileErr));
+    end;
+    local ok, mod = pcall(fn);
+    if not ok then
+        error("[Argon] Runtime error in " .. name .. ": " .. tostring(mod));
+    end;
+    return mod;
+end;
+
+local Library = loadModule("Library.lua", "Library");
+local ThemeManager = loadModule("addons/ThemeManager.lua", "ThemeManager");
+local SaveManager = loadModule("addons/SaveManager.lua", "SaveManager");
 
 local Options = Library.Options;
 local Toggles = Library.Toggles;
 
 local Window = Library:CreateWindow({
     Title = "Argon",
-    Footer = "example v" .. Library.Version,
+    Footer = "example v" .. tostring(Library.Version or ""),
     Icon = "atom",
     NotifySide = "Right",
 });
@@ -37,7 +77,9 @@ LeftGroupBox:AddToggle("MyToggle", {
     :AddColorPicker("ColorPicker1", { Default = Color3.fromRGB(255, 92, 138), Title = "First colour", Callback = function(v) print("[cb] Color1:", v); end })
     :AddColorPicker("ColorPicker2", { Default = Color3.fromRGB(92, 227, 162), Title = "Second colour", Transparency = 0 });
 
-Toggles.MyToggle:OnChanged(function() print("MyToggle changed to:", Toggles.MyToggle.Value); end);
+if Toggles.MyToggle then
+    Toggles.MyToggle:OnChanged(function() print("MyToggle changed to:", Toggles.MyToggle.Value); end);
+end;
 
 LeftGroupBox:AddCheckbox("MyCheckbox", { Text = "This is a checkbox", Default = true });
 LeftGroupBox:AddToggle("RiskyToggle", { Text = "Risky toggle", Risky = true, Tooltip = "Risky options show in red" });
@@ -71,7 +113,9 @@ LeftGroupBox:AddSlider("MySlider", {
     Suffix = " studs",
     Callback = function(v) print("[cb] MySlider:", v); end,
 });
-Options.MySlider:OnChanged(function() print("MySlider changed to:", Options.MySlider.Value); end);
+if Options.MySlider then
+    Options.MySlider:OnChanged(function() print("MySlider changed to:", Options.MySlider.Value); end);
+end;
 
 LeftGroupBox:AddSlider("MySlider2", {
     Text = "Custom display",
@@ -102,14 +146,18 @@ LeftGroupBox:AddLabel("Keybind"):AddKeyPicker("KeyPicker", {
     Callback = function(v) print("[cb] Keybind clicked!", v); end,
     ChangedCallback = function(k) print("[cb] Keybind changed!", k); end,
 });
-Options.KeyPicker:OnClick(function() print("Keybind clicked!", Options.KeyPicker:GetState()); end);
+if Options.KeyPicker then
+    Options.KeyPicker:OnClick(function() print("Keybind clicked!", Options.KeyPicker:GetState()); end);
+end;
 
 LeftGroupBox:AddLabel("Press keybind"):AddKeyPicker("KeyPicker2", { Default = "X", Mode = "Press", Text = "Increase number" });
 
 local DropdownGroupBox = Tabs.Main:AddGroupbox({ Side = "Right", Name = "Dropdowns", IconName = "list" });
 
 DropdownGroupBox:AddDropdown("MyDropdown", { Text = "A dropdown", Values = { "This", "is", "a", "dropdown" }, Default = 1, Tooltip = "Pick one" });
-Options.MyDropdown:OnChanged(function() print("Dropdown:", Options.MyDropdown.Value); end);
+if Options.MyDropdown then
+    Options.MyDropdown:OnChanged(function() print("Dropdown:", Options.MyDropdown.Value); end);
+end;
 
 DropdownGroupBox:AddDropdown("MySearchableDropdown", { Text = "A searchable dropdown", Values = { "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima" }, Default = 1, Searchable = true });
 
@@ -151,7 +199,16 @@ EspBox:AddSlider("EspDistance", { Text = "Max distance", Default = 1500, Min = 1
 Library:OnUnload(function() print("Unloaded!"); end);
 
 local MenuGroup = Tabs["UI Settings"]:AddLeftGroupbox("Menu", "wrench");
-MenuGroup:AddToggle("KeybindMenuOpen", { Text = "Keybind list", Default = Library.KeybindFrame.Visible, Callback = function(v) Library.KeybindFrame.Visible = v; end });
+local defaultKeybindMenuOpen = (Library.KeybindFrame and Library.KeybindFrame.Visible) or false;
+MenuGroup:AddToggle("KeybindMenuOpen", {
+    Text = "Keybind list",
+    Default = defaultKeybindMenuOpen,
+    Callback = function(v)
+        if Library.KeybindFrame then
+            Library.KeybindFrame.Visible = v;
+        end;
+    end,
+});
 MenuGroup:AddDropdown("NotificationSide", { Text = "Notification side", Values = { "Left", "Right" }, Default = "Right", Callback = function(v) Library:SetNotifySide(v); end });
 MenuGroup:AddDropdown("DPIDropdown", { Text = "DPI scale", Values = { "75%", "100%", "125%", "150%", "175%", "200%" }, Default = "100%", Callback = function(v) Library:SetDPIScale(tonumber((v:gsub("%%", "")))); end });
 MenuGroup:AddDivider();
@@ -161,14 +218,16 @@ MenuGroup:AddButton({ Text = "Unload", Risky = true, HoldToConfirm = 1, Func = f
 
 Library.ToggleKeybind = Options.MenuKeybind;
 
-ThemeManager:SetLibrary(Library);
-SaveManager:SetLibrary(Library);
-SaveManager:IgnoreThemeSettings();
-SaveManager:SetIgnoreIndexes({ "MenuKeybind" });
-ThemeManager:SetFolder("Argon");
-SaveManager:SetFolder("Argon/example");
-SaveManager:BuildConfigSection(Tabs["UI Settings"]);
-ThemeManager:ApplyToTab(Tabs["UI Settings"]);
-SaveManager:LoadAutoloadConfig();
+pcall(function()
+    ThemeManager:SetLibrary(Library);
+    SaveManager:SetLibrary(Library);
+    SaveManager:IgnoreThemeSettings();
+    SaveManager:SetIgnoreIndexes({ "MenuKeybind" });
+    ThemeManager:SetFolder("Argon");
+    SaveManager:SetFolder("Argon/example");
+    SaveManager:BuildConfigSection(Tabs["UI Settings"]);
+    ThemeManager:ApplyToTab(Tabs["UI Settings"]);
+    SaveManager:LoadAutoloadConfig();
+end);
 
 Library:Notify({ Title = "Argon", Description = "Loaded. Press RightShift to hide or show the menu.", Time = 5 });
